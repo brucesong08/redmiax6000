@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       branch_choice:
-        description: '选择源码版本 (25.12为6.12内核; openwrt-24.10-6.6为6.6内核)'
+        description: 'Select source branch (25.12 = Kernel 6.12; openwrt-24.10-6.6 = Kernel 6.6)'
         required: true
         default: '25.12'
         type: choice
@@ -41,16 +41,12 @@ jobs:
 
       - name: Clone ImmortalWrt MT798X source
         run: |
+          git config --global url."https://github.com".insteadOf "gh:"
           if [ "${{ github.event.inputs.branch_choice }}" = "openwrt-24.10-6.6" ]; then
-            REPO_OWNER="padavanonly"
-            REPO_NAME="immortalwrt-mt798x-6.6"
-            BRANCH="openwrt-24.10-6.6"
+            git clone --depth=1 -b openwrt-24.10-6.6 gh:padavanonly/immortalwrt-mt798x-6.6.git openwrt
           else
-            REPO_OWNER="chasey-dev"
-            REPO_NAME="immortalwrt-mt798x-rebase"
-            BRANCH="25.12"
+            git clone --depth=1 -b 25.12 gh:chasey-dev/immortalwrt-mt798x-rebase.git openwrt
           fi
-          git clone --depth=1 -b "$BRANCH" "https://github.com{REPO_OWNER}/${REPO_NAME}.git" openwrt
 
       - name: Update and install feeds
         working-directory: openwrt
@@ -72,13 +68,13 @@ jobs:
           CONFIG_TARGET_mediatek_filogic=y
           CONFIG_TARGET_mediatek_filogic_DEVICE_xiaomi_redmi-router-ax6000-mtkuboot=y
 
-          # 1. 基础终端与硬件加速插件
+          # Basic terminal and TurboACC hardware acceleration
           CONFIG_PACKAGE_luci-app-ttyd=y
           CONFIG_PACKAGE_luci-i18n-ttyd-zh-cn=y
           CONFIG_PACKAGE_luci-app-turboacc=y
           CONFIG_PACKAGE_luci-i18n-turboacc-zh-cn=y
 
-          # 2. sing-box 必需网络工具与内核依赖
+          # Required network tools and kernel modules for sing-box
           CONFIG_PACKAGE_ip-full=y
           CONFIG_PACKAGE_kmod-tun=y
           CONFIG_PACKAGE_kmod-netlink-diag=y
@@ -86,7 +82,7 @@ jobs:
           CONFIG_PACKAGE_kmod-nft-tproxy=y
           CONFIG_PACKAGE_kmod-nft-socket=y
 
-          # 3. 命令行下载与解压工具（附带 HTTPS 根证书）
+          # CLI download and archive tools with HTTPS root certificates
           CONFIG_PACKAGE_curl=y
           CONFIG_PACKAGE_ca-bundle=y
           CONFIG_PACKAGE_unzip=y
@@ -135,7 +131,7 @@ jobs:
           name: Redmi AX6000 (${{ github.event.inputs.branch_choice }} / mtkuboot-110M) #${{ github.run_number }}
           files: firmware_output/*
           body: |
-            - **适用机型**: Redmi AX6000 (`xiaomi,redmi-router-ax6000-mtkuboot` 110M大分区)
-            - **预装插件**: `luci-app-ttyd`、`luci-app-turboacc`
-            - **内置工具**: `curl`、`ca-bundle`、`unzip`
-            - **内置依赖**: `ip-full`、`kmod-tun`、`kmod-netlink-diag`、`kmod-inet-diag`、`kmod-nft-tproxy`、`kmod-nft-socket`
+            - **Device**: Redmi AX6000 (`xiaomi,redmi-router-ax6000-mtkuboot` 110M layout)
+            - **Pre-installed LuCI Apps**: `luci-app-ttyd`, `luci-app-turboacc`
+            - **CLI Tools**: `curl`, `ca-bundle`, `unzip`
+            - **Kernel Modules**: `ip-full`, `kmod-tun`, `kmod-netlink-diag`, `kmod-inet-diag`, `kmod-nft-tproxy`, `kmod-nft-socket`
