@@ -41,7 +41,7 @@ jobs:
 
       - name: Clone ImmortalWrt MT798X source
         run: |
-          git config --global url."https://github.com".insteadOf "gh:"
+          git config --global url."https://github.com/".insteadOf "gh:"
           if [ "${{ github.event.inputs.branch_choice }}" = "openwrt-24.10-6.6" ]; then
             git clone --depth=1 -b openwrt-24.10-6.6 gh:padavanonly/immortalwrt-mt798x-6.6.git openwrt
           else
