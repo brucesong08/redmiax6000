@@ -4,12 +4,12 @@ on:
   workflow_dispatch:
     inputs:
       branch_choice:
-        description: '选择源码版本 (24.10为6.6内核; 25.12为6.12内核)'
+        description: '选择源码版本 (25.12为6.12内核; openwrt-24.10-6.6为6.6内核)'
         required: true
-        default: 'openwrt-25.12'
+        default: '25.12'
         type: choice
         options:
-          - openwrt-25.12
+          - 25.12
           - openwrt-24.10-6.6
 
 permissions:
@@ -44,7 +44,7 @@ jobs:
           if [ "${{ github.event.inputs.branch_choice }}" = "openwrt-24.10-6.6" ]; then
             git clone --depth=1 -b openwrt-24.10-6.6 https://github.com openwrt
           else
-            git clone --depth=1 https://github.com openwrt
+            git clone --depth=1 -b 25.12 https://github.com openwrt
           fi
 
       - name: Update and install feeds
@@ -58,8 +58,8 @@ jobs:
         run: |
           if [ -f "defconfig/mt7986-ax6000.config" ]; then
             cp -f defconfig/mt7986-ax6000.config .config
-          elif [ -f "configs/mt7986_redmi_ax6000.config" ]; then
-            cp -f configs/mt7986_redmi_ax6000.config .config
+          elif [ -f "defconfig/mt7986-ax6000-uboot.config" ]; then
+            cp -f defconfig/mt7986-ax6000-uboot.config .config
           fi
 
           cat << 'EOF' >> .config
@@ -67,17 +67,24 @@ jobs:
           CONFIG_TARGET_mediatek_filogic=y
           CONFIG_TARGET_mediatek_filogic_DEVICE_xiaomi_redmi-router-ax6000-mtkuboot=y
 
+          # 1. 基础终端与硬件加速插件
           CONFIG_PACKAGE_luci-app-ttyd=y
           CONFIG_PACKAGE_luci-i18n-ttyd-zh-cn=y
           CONFIG_PACKAGE_luci-app-turboacc=y
           CONFIG_PACKAGE_luci-i18n-turboacc-zh-cn=y
 
+          # 2. sing-box 必需网络工具与内核依赖
           CONFIG_PACKAGE_ip-full=y
           CONFIG_PACKAGE_kmod-tun=y
           CONFIG_PACKAGE_kmod-netlink-diag=y
           CONFIG_PACKAGE_kmod-inet-diag=y
           CONFIG_PACKAGE_kmod-nft-tproxy=y
           CONFIG_PACKAGE_kmod-nft-socket=y
+
+          # 3. 命令行下载与解压工具（附带 HTTPS 根证书）
+          CONFIG_PACKAGE_curl=y
+          CONFIG_PACKAGE_ca-bundle=y
+          CONFIG_PACKAGE_unzip=y
           EOF
 
           make defconfig
@@ -125,4 +132,5 @@ jobs:
           body: |
             - **适用机型**: Redmi AX6000 (`xiaomi,redmi-router-ax6000-mtkuboot` 110M大分区)
             - **预装插件**: `luci-app-ttyd`、`luci-app-turboacc`
+            - **内置工具**: `curl`、`ca-bundle`、`unzip`
             - **内置依赖**: `ip-full`、`kmod-tun`、`kmod-netlink-diag`、`kmod-inet-diag`、`kmod-nft-tproxy`、`kmod-nft-socket`
