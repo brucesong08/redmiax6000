@@ -1,1 +1,134 @@
 
+name: Build Redmi AX6000 Firmware
+
+on:
+  workflow_dispatch:
+    inputs:
+      branch_choice:
+        description: '选择源码分支 (6.6内核选24.10; 最新25.12为6.12内核)'
+        required: true
+        default: 'openwrt-24.10-6.6'
+        type: choice
+        options:
+          - openwrt-24.10-6.6
+          - openwrt-25.12
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Free up disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          sudo apt-get clean
+          df -h
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get -y install ack antlr3 asciidoc autoconf automake autopoint binutils bison build-essential \
+          bzip2 ccache clang cmake cpio curl device-tree-compiler flex gawk gcc-multilib g++-multilib gettext \
+          genisoimage git gperf haveged help2man intltool libc6-dev-i386 libelf-dev libfuse-dev libglib2.0-dev \
+          libgmp3-dev libltdl-dev libmpc-dev libmpfr-dev libncurses5-dev libncursesw5-dev libpython3-dev \
+          libreadline-dev libssl-dev libtool llvm lrzsz msmtp ninja-build p7zip p7zip-full patch pkgconf \
+          python3 python3-pyelftools python3-setuptools qemu-utils rsync scons squashfs-tools subversion \
+          swig texinfo uglifyjs upx-ucl unzip vim wget xmlto xxd zlib1g-dev
+
+      - name: Clone ImmortalWrt MT798X source
+        run: |
+          if [ "${{ github.event.inputs.branch_choice }}" == "openwrt-24.10-6.6" ]; then
+            git clone --depth=1 -b openwrt-24.10-6.6 https://github.com openwrt
+          else
+            git clone --depth=1 -b openwrt-25.12 https://github.com openwrt
+          fi
+
+      - name: Update and install feeds
+        working-directory: openwrt
+        run: |
+          ./scripts/feeds update -a
+          ./scripts/feeds install -a
+
+      - name: Generate minimal .config (110M mtkuboot + sing-box kmods)
+        working-directory: openwrt
+        run: |
+          # 如果仓库有内置 ax6000 基础配置则先加载底层闭源驱动预设，否则从零生成
+          if [ -f "defconfig/mt7986-ax6000.config" ]; then
+            cp -f defconfig/mt7986-ax6000.config .config
+          elif [ -f "configs/mt7986_redmi_ax6000.config" ]; then
+            cp -f configs/mt7986_redmi_ax6000.config .config
+          fi
+
+          # 追加精确机型 (110M定制分区)、精简插件及 sing-box 内核模块
+          cat << 'EOF' >> .config
+          CONFIG_TARGET_mediatek=y
+          CONFIG_TARGET_mediatek_filogic=y
+          CONFIG_TARGET_mediatek_filogic_DEVICE_xiaomi_redmi-router-ax6000-mtkuboot=y
+
+          # 仅预装 ttyd 终端与 TurboACC 加速
+          CONFIG_PACKAGE_luci-app-ttyd=y
+          CONFIG_PACKAGE_luci-i18n-ttyd-zh-cn=y
+          CONFIG_PACKAGE_luci-app-turboacc=y
+          CONFIG_PACKAGE_luci-i18n-turboacc-zh-cn=y
+
+          # sing-box 必需网络工具与内核依赖
+          CONFIG_PACKAGE_ip-full=y
+          CONFIG_PACKAGE_kmod-tun=y
+          CONFIG_PACKAGE_kmod-netlink-diag=y
+          CONFIG_PACKAGE_kmod-inet-diag=y
+          CONFIG_PACKAGE_kmod-nft-tproxy=y
+          CONFIG_PACKAGE_kmod-nft-socket=y
+          EOF
+
+          # 展开并补全所有底层依赖
+          make defconfig
+
+      - name: Patch APK web upload untrusted signature (for 25.12+)
+        working-directory: openwrt
+        run: |
+          PKG_CALL="feeds/luci/applications/luci-app-package-manager/root/usr/libexec/package-manager-call"
+          if [ -f "$PKG_CALL" ]; then
+            sed -i 's/action="add"/action="add --allow-untrusted"/g' "$PKG_CALL"
+            echo "Patched package-manager-call to allow untrusted .apk uploads."
+          fi
+
+      - name: Download packages
+        working-directory: openwrt
+        run: |
+          make download -j$(nproc)
+          find dl -size -1024c -exec ls -l {} \;
+          find dl -size -1024c -exec rm -f {} \;
+
+      - name: Compile firmware
+        working-directory: openwrt
+        run: |
+          make -j$(nproc) || make -j1 V=s
+
+      - name: Organize firmware artifacts
+        run: |
+          mkdir -p firmware_output
+          find openwrt/bin/targets/mediatek/filogic/ -type f \( -name "*ax6000*sysupgrade.bin" -o -name "*.buildinfo" \) -exec cp {} firmware_output/ \;
+          ls -lh firmware_output/
+
+      - name: Upload firmware to Actions Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: Redmi-AX6000-${{ github.event.inputs.branch_choice }}-mtkuboot
+          path: firmware_output/*
+          retention-days: 14
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: release-${{ github.event.inputs.branch_choice }}-${{ github.run_number }}
+          name: Redmi AX6000 (${{ github.event.inputs.branch_choice }} / mtkuboot-110M) #${{ github.run_number }}
+          files: firmware_output/*
+          body: |
+            - **适用机型**: Redmi AX6000 (`xiaomi,redmi-router-ax6000-mtkuboot` 110M大分区)
+            - **预装插件**: `luci-app-ttyd`、`luci-app-turboacc`
+            - **内置依赖**: `ip-full`、`kmod-tun`、`kmod-netlink-diag`、`kmod-inet-diag`、`kmod-nft-tproxy`、`kmod-nft-socket`
