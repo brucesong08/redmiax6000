@@ -42,10 +42,15 @@ jobs:
       - name: Clone ImmortalWrt MT798X source
         run: |
           if [ "${{ github.event.inputs.branch_choice }}" = "openwrt-24.10-6.6" ]; then
-            git clone --depth=1 -b openwrt-24.10-6.6 https://github.com openwrt
+            REPO_OWNER="padavanonly"
+            REPO_NAME="immortalwrt-mt798x-6.6"
+            BRANCH="openwrt-24.10-6.6"
           else
-            git clone --depth=1 -b 25.12 https://github.com openwrt
+            REPO_OWNER="chasey-dev"
+            REPO_NAME="immortalwrt-mt798x-rebase"
+            BRANCH="25.12"
           fi
+          git clone --depth=1 -b "$BRANCH" "https://github.com{REPO_OWNER}/${REPO_NAME}.git" openwrt
 
       - name: Update and install feeds
         working-directory: openwrt
